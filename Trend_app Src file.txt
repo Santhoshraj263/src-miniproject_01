@@ -1,0 +1,251 @@
+Sourcefile for Trend App 
+
+
+Cat dockerfilee
+sudo cat dockerfile 
+FROM nginx:alpine
+COPY dist/ /usr/share/nginx/html
+
+EXPOSE 80
+CMD ["nginx", "-g", "daemon off;"]
+
+sudo cat main.tf
+
+provider "aws" {
+  region = "ap-south-1"
+}
+
+resource "aws_vpc" "main" {
+  cidr_block = "10.0.0.0/16"
+}
+
+# Add subnet, Internet Gateway, route table, and EC2 for Jenkins
+
+resource "aws_instance" "jenkins" {
+  ami = "ami-0f918f7e67a3323f0" 
+  instance_type = "t2.medium"
+  user_data = <<-EOF
+              #!/bin/bash
+              sudo apt-get update -y
+              sudo apt-get install docker.io -y
+              sudo usermod -aG docker ec2-user
+ 	      sudo apt-get update
+	      sudo apt-get install fontconfig openjdk-21-jre -y
+	      sudo wget -O /etc/apt/keyrings/jenkins-keyring.asc \
+  	      https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key
+	      echo "deb [signed-by=/etc/apt/keyrings/jenkins-keyring.asc]" \
+  	      https://pkg.jenkins.io/debian-stable binary/ | sudo tee \
+  	      /etc/apt/sources.list.d/jenkins.list > /dev/null
+	      sudo apt-get update -y
+	      sudo apt-get install jenkins -y
+              EOF
+  tags = {
+    Name = "Build-Server"
+  }
+}
+
+
+# Create security group for EC2 instance
+resource "aws_security_group" "Final" {
+  name        = "Final"
+  description = "Allow SSH and HTTP traffic"
+
+  ingress {
+    from_port = 22
+    to_port   = 22
+    protocol  = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    from_port = 80
+    to_port   = 80
+    protocol  = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+    ingress {
+    from_port = 8080
+    to_port   = 8080
+    protocol  = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  egress {
+    from_port = 0
+    to_port   = 0
+    protocol  = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+# Create security group for EC2 instance
+resource "aws_security_group" "Final1" {
+  name        = "Final1"
+  description = "Allow SSH, HTTP, Jenkins (8080), and MySQL (3306) traffic"
+
+  ingress {
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  ingress {
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  ingress {
+    from_port   = 3000
+    to_port     = 3000
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  ingress {
+    from_port   = 9090
+    to_port     = 9090
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  ingress {
+    from_port   = 9100
+    to_port     = 9100
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  ingress {
+    from_port   = 9090
+    to_port     = 9090
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  ingress {
+    from_port   = 9323
+    to_port     = 9323
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  egress {
+    from_port = 0
+    to_port   = 0
+    protocol  = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}  
+# Launch EC2 instance
+resource "aws_instance" "BuildEC2" {
+  ami             = "ami-0f918f7e67a3323f0" 
+  instance_type   = "t2.medium"
+  key_name        = "Ec2_wesite"
+  vpc_security_group_ids  = [aws_security_group.Final.id]
+  tags = {
+    Name        = "Jenkins Server"
+  }
+
+  user_data = <<-EOF
+              #!/bin/bash
+              sudo apt-get update
+              sudo apt-get install openjdk-21-jre -y
+              sudo wget -O /usr/share/keyrings/jenkins-keyring.asc \
+                https://pkg.jenkins.io/debian/jenkins.io-2023.key
+              echo deb [signed-by=/usr/share/keyrings/jenkins-keyring.asc] \
+                https://pkg.jenkins.io/debian binary/ | sudo tee \
+                /etc/apt/sources.list.d/jenkins.list > /dev/null
+              sudo apt-get update
+              sudo apt-get install jenkins -y
+              sudo apt install docker.io -y
+              sudo chmod 777 /var/run/docker.sock
+              EOF
+}
+
+sudo cat deployment.yml 
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vite-react-app
+  labels:
+    app: vite-react-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: vite-react-app
+  template:
+    metadata:
+      labels:
+        app: vite-react-app
+    spec:
+      containers:
+      - name: vite-container
+        image: san263/distapp:tagname
+        ports:
+        - containerPort: 80
+		
+sudo cat service.yml
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: vite-react-service
+spec:
+  type: LoadBalancer
+  selector:
+    app: vite-react-app
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+	
+	
+	
+	Jenkinsfile
+	
+	pipeline {
+  agent any
+
+  environment {
+    DOCKER_IMAGE = "santhoshraj263/miniproject"
+    DOCKER_TAG = "latest"
+    DOCKER_CREDENTIALS_ID = "dockerhub-creds"
+    KUBECONFIG_CREDENTIALS_ID = "kubeconfig-creds"
+  }
+
+  stages {
+    stage('Checkout') {
+      steps {
+        git url: 'https://github.com/Santhoshraj263/Miniproject-01.git', branch: 'main'
+      }
+    }
+
+    stage('Build Docker Image') {
+      steps {
+        script {
+          docker.build("${DOCKER_IMAGE}:${DOCKER_TAG}")
+        }
+      }
+    }
+
+    stage('Push to DockerHub') {
+      steps {
+        withCredentials([usernamePassword(credentialsId: "${DOCKER_CREDENTIALS_ID}", usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
+          script {
+            docker.withRegistry('https://index.docker.io/v1/', "${DOCKER_CREDENTIALS_ID}") {
+              docker.image("${DOCKER_IMAGE}:${DOCKER_TAG}").push()
+            }
+          }
+        }
+      }
+    }
+
+    stage('Deploy to Kubernetes') {
+      steps {
+        withCredentials([file(credentialsId: "${KUBECONFIG_CREDENTIALS_ID}", variable: 'KUBECONFIG')]) {
+          sh '''
+            export KUBECONFIG=$KUBECONFIG
+            kubectl apply -f k8s/deployment.yaml
+            kubectl apply -f k8s/service.yaml
+          '''
+        }
+      }
+    }
+  }
+}
